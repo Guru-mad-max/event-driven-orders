@@ -1,0 +1,85 @@
+# For learning on your own computer. The passwords are not safe for a real server,
+# so every port is only reachable from this machine.
+x-service: &service
+  build: .
+  image: event-driven-orders
+  init: true
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+    interval: 3s
+    timeout: 3s
+    retries: 20
+
+x-env: &env
+  RABBITMQ_URL: amqp://app:dev-only@rabbitmq:5672
+  OTLP_URL: http://jaeger:4318/v1/traces
+
+services:
+  order:
+    <<: *service
+    command: node services/order/index.js
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      <<: *env
+      DATABASE_URL: postgres://order_service:dev-only@postgres:5432/order_db
+
+  inventory:
+    <<: *service
+    command: node services/inventory/index.js
+    ports: ["127.0.0.1:3002:3000"]
+    environment:
+      <<: *env
+      DATABASE_URL: postgres://inventory_service:dev-only@postgres:5432/inventory_db
+
+  notification:
+    <<: *service
+    command: node services/notification/index.js
+    environment:
+      <<: *env
+      DATABASE_URL: postgres://notification_service:dev-only@postgres:5432/notification_db
+      SMTP_URL: smtp://mailpit:1025
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: dev-only
+    volumes:
+      - ./infra/init-databases.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Checks over the network, which only works once the first-time setup has finished.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq # keeps the data folder name the same after a restart
+    ports: ["127.0.0.1:15672:15672"]
+    environment:
+      RABBITMQ_DEFAULT_USER: app
+      RABBITMQ_DEFAULT_PASS: dev-only
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  mailpit: # catches every email, nothing is really sent
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:8025:8025"]
+
+  jaeger: # shows the traces
+    image: jaegertracing/jaeger:latest
+    ports: ["127.0.0.1:16686:16686"]
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
