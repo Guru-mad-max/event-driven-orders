@@ -57,7 +57,7 @@ export async function createWorld() {
   });
   await new Promise((resolve) => collector.listen(0, '127.0.0.1', resolve));
 
-  const base = 20_000 + Math.floor(Math.random() * 20_000);
+  const base = 20_000 + Math.floor(Math.random() * 10_000);
   const url = (name) => `http://127.0.0.1:${base + names.indexOf(name)}`;
   const processes = new Map();
   const logs = [];
